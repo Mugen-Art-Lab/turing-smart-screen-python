@@ -54,6 +54,9 @@ class LcdComm(ABC):
     def __init__(self, com_port: str = "AUTO", display_width: int = 320, display_height: int = 480,
                  update_queue: Optional[queue.Queue] = None):
         self.lcd_serial = None
+        # Count swallowed serial write errors: post-resume scene repair may
+        # need to resend orientation/background after individual lost writes.
+        self.serial_write_failures = 0
 
         # String containing absolute path to serial port e.g. "COM3", "/dev/ttyACM1" or "AUTO" for auto-discovery
         # Ignored for USB HID screens
@@ -96,11 +99,28 @@ class LcdComm(ABC):
             return self.display_width
 
     def openSerial(self):
-        # self.com_port is kept as configured ("AUTO" or a port name): on AUTO the port is
-        # detected again at every attempt, since it can change while the screen resets.
+        # Bind rev.A to a physical USB socket if explicitly configured.
+        # Resolution happens on *every* reopen, including post-resume
+        # SerialException recovery, and never falls back to a stale COM.
+        from library import config
+        binding = (
+            str(config.CONFIG_DATA.get("display", {}).get("USB_LOCATION_PATH", "") or "").strip()
+            if config.CONFIG_DATA.get("display", {}).get("REVISION") == "A" else ""
+        )
         for attempt in range(1, SERIAL_OPEN_ATTEMPTS + 1):
             com_port = self.com_port
-            if com_port == 'AUTO':
+            if binding:
+                from library.usb_location import resolve_com_port, UsbLocationError
+                try:
+                    com_port = resolve_com_port(binding)
+                except UsbLocationError as exc:
+                    logger.warning(
+                        f"Bound display not found: {exc}; retrying ({attempt}/{SERIAL_OPEN_ATTEMPTS})"
+                    )
+                    time.sleep(SERIAL_OPEN_RETRY_DELAY)
+                    continue
+                logger.debug(f"Physical USB binding selected COM: {com_port}")
+            elif com_port == 'AUTO':
                 com_port = self.auto_detect_com_port()
                 if not com_port:
                     logger.warning(
@@ -167,8 +187,10 @@ class LcdComm(ABC):
                 self.lcd_serial.flush()
         except serial.SerialTimeoutException:
             # We timed-out trying to write to our device, slow things down.
+            self.serial_write_failures += 1
             logger.warning("(Write line) Too fast! Slow down!")
         except serial.SerialException:
+            self.serial_write_failures += 1
             # Error writing data to device: close and reopen serial port, try to write again
             logger.error(
                 "SerialException: Failed to send serial data to device. Closing and reopening COM port before retrying once.")
