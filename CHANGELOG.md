@@ -3,6 +3,15 @@
 Edition versioning is independent of the upstream project. The upstream authors,
 source notices, AUTHORS, COPYRIGHT and GPL-3.0-or-later license remain intact.
 
+## 0.1.0-preview.2 — unreleased
+
+- Fix version footer overlap and improve light/dark configuration text contrast.
+- Generate lavender edition icon assets with original CC BY attribution; retain tray status colours.
+- Pin Linux CI to Ubuntu 24.04 to retain Python 3.9 compatibility testing.
+- Validate public config values rather than banning approved inert schema additions.
+- Run dependency review only when dependency manifests change; dependency graph access is still required.
+- Separate portable and setup artifacts and omit the upstream theme examples from portable packages.
+
 ## 0.1.0-preview.1 — unreleased
 
 ### Integrated from the fork

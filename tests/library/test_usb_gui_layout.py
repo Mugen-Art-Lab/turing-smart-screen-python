@@ -57,6 +57,14 @@ class UsbDialogLayoutContractTests(unittest.TestCase):
         self.assertIn("Keep running when display is disconnected", SOURCE)
         self.assertIn("self._keep_running_available() and self.usb_keep_running.get()", SOURCE)
 
+    def test_version_footer_is_below_buttons(self):
+        footer = control_placement("__init__", "version_label")
+        for widget in ("weather_ping_btn", "open_theme_folder_btn", "edit_theme_btn", "save_btn", "save_run_btn"):
+            button = control_placement("__init__", widget)
+            self.assertGreaterEqual(footer["y"], button["y"] + button["height"] + 10)
+        self.assertIn('self.window.geometry("820x690")', SOURCE)
+        self.assertIn("foreground=SECONDARY_TEXT_COLOR", SOURCE)
+
     def test_old_com_is_explicitly_a_fallback(self):
         self.assertIn("COM port (saved fallback)", SOURCE)
         self.assertIn("Preselect the actual bound Windows COM", SOURCE)

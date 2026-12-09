@@ -66,6 +66,7 @@ logger.setLevel(logging.DEBUG)
 
 # Hardcode specific configuration for theme editor
 from library import config
+from library.edition_branding import load_edition_icon
 
 config.CONFIG_DATA["config"]["HW_SENSORS"] = "STATIC"  # For theme editor always use stub data
 config.CONFIG_DATA["config"]["THEME"] = sys.argv[1]  # Theme is given as argument
@@ -275,7 +276,7 @@ if __name__ == "__main__":
         logger.debug("Opening theme preview window with static data")
         viewer = tkinter.Tk()
         viewer.title("Turing SysMon Theme Editor")
-        viewer.iconphoto(True, tkinter.PhotoImage(file=config.MAIN_DIRECTORY / "res/icons/monitor-icon-17865/64.png"))
+        viewer.iconphoto(True, ImageTk.PhotoImage(load_edition_icon(config.MAIN_DIRECTORY)))
         viewer.geometry(str(display_width + 2 * RGB_LED_MARGIN) + "x" + str(display_height + 2 * RGB_LED_MARGIN + 80))
         viewer.protocol("WM_DELETE_WINDOW", on_closing)
         viewer.call('wm', 'attributes', '.', '-topmost', '1')  # Preview window always on top

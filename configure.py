@@ -61,6 +61,7 @@ from library.sensors.sensors_python import sensors_fans, is_cpu_fan
 from library.usb_location import list_turing_displays, resolve_com_port, UsbLocationError
 from library.usb_binding_ui import location_for_selected_com, check_binding_disable
 from library.usb_disconnect_recovery import EDITION, OPTION
+from library.edition_branding import load_edition_icon
 
 TURING_MODEL = "Turing Smart Screen"
 USBPCMONITOR_MODEL = "UsbPCMonitor"
@@ -179,7 +180,8 @@ circular_mask = Image.open(MAIN_DIRECTORY / "res/backgrounds/circular-mask.png")
 
 DISABLED_TEXT_COLOR = "#C0C0C0" if darkdetect.isLight() else "#757575"
 ENABLED_TEXT_COLOR = "#000000" if darkdetect.isLight() else "#FFFFFF"
-LINK_TEXT_COLOR = "#a3a3ff"
+LINK_TEXT_COLOR = "#6048A5" if darkdetect.isLight() else "#B9A6FF"
+SECONDARY_TEXT_COLOR = "#58535F" if darkdetect.isLight() else "#C0B9CD"
 RED_TEXT_COLOR = "#FF0000" if darkdetect.isLight() else "#FF5C5C"
 ORANGE_TEXT_COLOR = "#FF8C00" if darkdetect.isLight() else "#FFA726"
 
@@ -292,9 +294,8 @@ class TuringConfigWindow:
     def __init__(self):
         self.window = Tk()
         self.window.title(EDITION + " - Configuration")
-        self.window.geometry("820x665")
-        self.window.iconphoto(True, PhotoImage(file=str(
-            MAIN_DIRECTORY / "res/icons/monitor-icon-17865/64.png")))  # When window gets focus again, reload theme preview in case it has been updated by theme editor
+        self.window.geometry("820x690")
+        self.window.iconphoto(True, ImageTk.PhotoImage(load_edition_icon(MAIN_DIRECTORY)))  # When window gets focus again, reload theme preview in case it has been updated by theme editor
         self.window.bind("<FocusIn>", self.on_theme_change)
 
         # Subwindow for weather/ping config.
@@ -417,15 +418,15 @@ class TuringConfigWindow:
                                    "and run 'sudo sensors-detect' command, then reboot.")
 
         try:
-            version = open(VERSION_FILE).readline()
+            version = VERSION_FILE.read_text(encoding="utf-8-sig").strip()
         except:
             try:
-                version = subprocess.check_output(['git', 'rev-parse', '--short', 'HEAD']).decode('utf-8')
+                version = subprocess.check_output(['git', 'rev-parse', '--short', 'HEAD']).decode('utf-8').strip()
             except:
                 version = "0.0.0"
 
-        version_label = ttk.Label(self.window, text=version, foreground=DISABLED_TEXT_COLOR)
-        version_label.place(x=5, y=625)
+        self.version_label = ttk.Label(self.window, text=version, foreground=SECONDARY_TEXT_COLOR)
+        self.version_label.place(x=10, y=650)
 
         self.weather_ping_emoji = emoji_to_img(20, "⛅")
         self.weather_ping_btn = ttk.Button(self.window, text="Weather\n& Ping", image=self.weather_ping_emoji,
@@ -481,7 +482,7 @@ class TuringConfigWindow:
                 self.theme_author.bind("<Button-1>",
                                        lambda e: webbrowser.open_new_tab("https://github.com/" + author_name[1:]))
             else:
-                self.theme_author.config(foreground=DISABLED_TEXT_COLOR, cursor="")
+                self.theme_author.config(foreground=SECONDARY_TEXT_COLOR, cursor="")
                 self.theme_author.unbind("<Button-1>")
             self.theme_author.place(x=10, y=self.theme_preview_img.height() + 15)
 
