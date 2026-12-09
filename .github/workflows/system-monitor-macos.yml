@@ -10,7 +10,7 @@ on:
 jobs:
   system-monitor:
     name: System monitor (MacOS)
-    runs-on: macos-latest
+    runs-on: macos-15-intel
 
     strategy:
       fail-fast: false
