@@ -10,6 +10,8 @@ on:
 jobs:
   system-monitor:
     name: System monitor (MacOS)
+    # Temporary: keep macOS CI on pushes, but don't block PRs while GitHub-hosted macOS runners are unavailable.
+    if: github.event_name != 'pull_request'
     runs-on: macos-latest
 
     strategy:
