@@ -68,13 +68,17 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -m pip install -r requirements.txt
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Generate credited lavender edition icons
+        run: |
+          python -m tools.prepare_mal_icons
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Compile Python sources
         run: |
           python -m compileall -q main.py configure.py library tests
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Run connection recovery and regression tests
         run: |
-          python -m unittest -v tests.test_usb_disconnect_recovery tests.test_usb_recovery_transport tests.library.test_usb_location tests.library.test_usb_binding_ui tests.library.test_usb_gui_layout tests.library.test_resume_scene_recovery tests.library.test_cpu_sensor_health tests.library.test_task_health
+          python -m unittest -v tests.test_usb_disconnect_recovery tests.test_usb_recovery_transport tests.library.test_usb_location tests.library.test_usb_binding_ui tests.library.test_usb_gui_layout tests.library.test_resume_scene_recovery tests.library.test_cpu_sensor_health tests.library.test_task_health tests.test_mal_edition_polish
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Build Windows binaries
         env:
@@ -96,6 +100,9 @@ jobs:
           foreach ($exe in @('main.exe','configure.exe','theme-editor.exe')) {
             if (-not (Test-Path (Join-Path $dist $exe))) { throw "Missing $exe" }
           }
+          # Match upstream packaging: remove authoring examples, not supported themes.
+          $examples = Join-Path $dist 'res/themes/--Theme examples'
+          if (Test-Path -LiteralPath $examples) { Remove-Item -LiteralPath $examples -Recurse -Force }
           Set-Content -LiteralPath (Join-Path $dist 'version.txt') -Value "$env:EDITION_VERSION ($env:VARIANT)" -Encoding ascii
           foreach ($file in @('LICENSE','AUTHORS','COPYRIGHT','README.md','MUGEN_EDITION.md','CHANGELOG.md')) {
             Copy-Item -LiteralPath $file -Destination $dist -Force
@@ -130,18 +137,36 @@ jobs:
           & $iscc "/O$assets" "/F$env:STEM-setup" $iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if (-not (Test-Path (Join-Path $assets "$env:STEM-setup.exe"))) { throw 'Installer is missing' }
-      - name: Generate SHA256 checksums
+      - name: Generate individual SHA256 checksums
         env:
           VARIANT: ${{ matrix.variant }}
+          STEM: ${{ steps.version.outputs.stem }}
         run: |
           $files = Get-ChildItem release-assets -File | Sort-Object Name
           if (-not $files) { throw 'No build outputs' }
-          $files | ForEach-Object { "$( (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() )  $($_.Name)" } | Set-Content "release-assets/SHA256SUMS-$env:VARIANT.txt" -Encoding ascii
-      - name: Upload finished packages
+          foreach ($file in $files) {
+            $kind = if ($file.Extension -eq '.exe') { 'setup' } else { 'portable' }
+            $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($file.Name)" | Set-Content "release-assets/SHA256SUMS-$env:VARIANT-$kind.txt" -Encoding ascii
+          }
+      - name: Upload portable package
         uses: actions/upload-artifact@v7
         with:
-          name: mal-windows-${{ matrix.variant }}-${{ github.sha }}
-          path: release-assets/*
+          name: mal-windows-${{ matrix.variant }}-portable-${{ github.sha }}
+          path: |
+            release-assets/${{ steps.version.outputs.stem }}-portable.zip
+            release-assets/SHA256SUMS-${{ matrix.variant }}-portable.txt
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+      - name: Upload installer separately
+        if: matrix.variant == 'normal'
+        uses: actions/upload-artifact@v7
+        with:
+          name: mal-windows-setup-${{ github.sha }}
+          path: |
+            release-assets/${{ steps.version.outputs.stem }}-setup.exe
+            release-assets/SHA256SUMS-normal-setup.txt
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
@@ -167,6 +192,7 @@ jobs:
         run: |
           set -euo pipefail
           cd release-assets
-          sha256sum --check SHA256SUMS-normal.txt
-          sha256sum --check SHA256SUMS-debug.txt
+          for manifest in SHA256SUMS-normal-portable.txt SHA256SUMS-normal-setup.txt SHA256SUMS-debug-portable.txt; do
+            sha256sum --check "$manifest"
+          done
           gh release upload "$RELEASE_TAG" ./* --repo "$GH_REPO"

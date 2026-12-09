@@ -50,6 +50,7 @@ try:
 
     from library.log import logger
     from library import config
+    from library.edition_branding import load_edition_icon
     from library.usb_disconnect_recovery import (
         RecoveryQueue, DisplayRecovery, recovery_enabled, EDITION,
     )
@@ -210,7 +211,7 @@ if __name__ == "__main__":
         tray_icon = pystray.Icon(
             name='Turing System Monitor',
             title=EDITION,
-            icon=Image.open(MAIN_DIRECTORY / "res/icons/monitor-icon-17865/64.png"),
+            icon=load_edition_icon(MAIN_DIRECTORY),
             menu=pystray.Menu(
                 pystray.MenuItem(
                     text='Configure',

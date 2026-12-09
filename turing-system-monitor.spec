@@ -1,5 +1,13 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+from pathlib import Path
+
+# The MAL build generates this derivative; retain the original for upstream-style local builds.
+edition_icon = Path(SPECPATH) / 'res/icons/mal-monitor/icon.ico'
+if not edition_icon.is_file():
+    edition_icon = Path(SPECPATH) / 'res/icons/monitor-icon-17865/icon.ico'
+
+
 # Configuration Wizard
 
 configure_a = Analysis(
@@ -33,7 +41,7 @@ configure_exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=['res\\icons\\monitor-icon-17865\\icon.ico'],
+    icon=[str(edition_icon)],
     contents_directory='.',
     version='tools\\windows-installer\\pyinstaller-version-info.txt',
 )
@@ -71,7 +79,7 @@ main_exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=['res\\icons\\monitor-icon-17865\\icon.ico'],
+    icon=[str(edition_icon)],
     contents_directory='.',
     version='tools\\windows-installer\\pyinstaller-version-info.txt',
 )
@@ -109,7 +117,7 @@ editor_exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=['res\\icons\\monitor-icon-17865\\icon.ico'],
+    icon=[str(edition_icon)],
     contents_directory='.',
     version='tools\\windows-installer\\pyinstaller-version-info.txt',
 )

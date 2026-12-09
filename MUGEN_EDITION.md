@@ -31,7 +31,7 @@ The developer-side tests use fake hardware and include startup without display, 
 
 ## GitHub edition builds
 
-`MAL_VERSION` is the canonical edition version (currently `0.1.0-preview.1`).
+`MAL_VERSION` is the canonical edition version (currently `0.1.0-preview.2`).
 The Windows workflow builds normal and debug portable ZIPs, an isolated normal
 installer and SHA256 manifests. It runs on pushes to `edition/**`, `main` and
 `fix/usb-disconnect-recovery`, or manually once on the default branch. The first
@@ -39,7 +39,7 @@ build is an artifact, not a public release. The installer uses a different AppId
 and installation directory from upstream. No local configuration is published.
 
 After hardware validation and merging the edition into `main`, explicitly create
-and publish a pre-release with tag `mal-v0.1.0-preview.1` at the validated commit.
+and publish a pre-release with tag `mal-v0.1.0-preview.2` at the validated commit.
 The workflow checks the tag against `MAL_VERSION`, rebuilds the exact commit, and
 attaches the assets only if both variants succeed. Inherited upstream release
 workflows skip `mal-v` tags. No release is created automatically.
@@ -48,3 +48,19 @@ For upstream contributions, create a new topic branch from the current upstream
 base, cherry-pick or adapt only the relevant commits, and open a focused PR. Keep
 existing external PR branches unchanged. Original upstream documentation remains
 in README.md below the edition introduction.
+
+## Edition appearance and CI maintenance
+
+The lavender monitor icon is a colour adaptation of Anu Rocks' original
+CC BY 3.0 icon (see res/icons/monitor-icon-17865/AUTHOR.md and LICENSE).
+The original files remain intact. The Windows build generates derivative
+PNG/BMP/ICO files with attribution in res/icons/mal-monitor using
+`python -m tools.prepare_mal_icons`. Status indicator colours are unchanged.
+Portable and installer downloads are separate artifacts. Theme examples
+are excluded from packaged binaries, as in the original upstream workflow.
+
+The config guard permits only unchanged YAML values or explicitly approved
+inert schema additions; manually review comments and other files for secrets.
+Dependency Review still requires the fork's Dependency graph to be enabled and
+accessible. It runs for dependency manifest changes, not unrelated source PRs.
+Linux compatibility checks retain Python 3.9 and 3.14 on Ubuntu 24.04.

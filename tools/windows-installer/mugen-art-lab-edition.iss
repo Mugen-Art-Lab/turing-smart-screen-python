@@ -2,7 +2,7 @@
 ; SEE THE DOCUMENTATION FOR DETAILS ON CREATING INNO SETUP SCRIPT FILES!
 
 #define SourceDir "..\..\dist\turing-system-monitor\"
-#define IconDir "..\..\res\icons\monitor-icon-17865\"
+#define IconDir "..\..\res\icons\mal-monitor\"
 #define WizardDir "..\..\tools\windows-installer\"
 
 #define MyAppName "Turing System Monitor - Mugen Art Lab Edition"

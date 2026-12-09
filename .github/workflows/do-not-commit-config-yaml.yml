@@ -4,20 +4,27 @@ on:
   pull_request:
     paths:
       - 'config.yaml'
+      - 'tools/check_public_config.py'
+      - 'tests/test_mal_edition_polish.py'
+
+permissions:
+  contents: read
 
 jobs:
   check-config:
-    name: Check config.yaml
-    runs-on: ubuntu-latest
+    name: Validate public config defaults
+    runs-on: ubuntu-24.04
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-
-      - name: Verify config.yaml was not changed
-        run: |
-          if git diff --name-only origin/${{ github.base_ref }}...HEAD | grep -q '^config\.yaml$'; then
-            echo "::error file=config.yaml::config.yaml has been modified. Did you commit your configuration by mistake?"
-            exit 1
-          fi
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: python -m pip install PyYAML==6.0.3
+      - name: Reject user-specific configuration values
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python -m tools.check_public_config "$BASE_SHA" "$HEAD_SHA"

@@ -142,3 +142,6 @@ tmp
 
 version.txt
 external/LibreHardwareMonitor/LibreHardwareMonitorLib.sys
+
+# Reproducible, generated Mugen Art Lab icon resources
+/res/icons/mal-monitor/
