@@ -10,7 +10,7 @@ on:
 jobs:
   simple-program:
     name: Simple program (MacOS)
-    runs-on: macos-15-intel
+    runs-on: macos-latest
 
     strategy:
       fail-fast: false
