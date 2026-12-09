@@ -1,17 +1,14 @@
 name: System monitor (MacOS)
 
 on:
-  push:
-    branches:
-      - main
-      - 'releases/**'
-  pull_request:
+  # Temporarily manual-only while GitHub-hosted macOS runners are unavailable.
+  # Run from Actions > this workflow > Run workflow when macOS CI can be tested again.
+  workflow_dispatch:
 
 jobs:
   system-monitor:
     name: System monitor (MacOS)
-    # Temporary: keep macOS CI on pushes, but don't block PRs while GitHub-hosted macOS runners are unavailable.
-    if: github.event_name != 'pull_request'
+    # Manual-only until GitHub-hosted macOS runners are reliable again.
     runs-on: macos-latest
 
     strategy:
