@@ -40,6 +40,7 @@ from uptime import uptime
 import library.config as config
 from library.display import display
 from library.log import logger
+from library.sensors.cpu_sensor_health import cpu_percentage_value
 
 DEFAULT_HISTORY_SIZE = 10
 
@@ -264,16 +265,27 @@ class CPU:
     last_values_cpu_temperature = []
     last_values_cpu_fan_speed = []
     last_values_cpu_frequency = []
+    _percentage_available = None
 
     @classmethod
     def percentage(cls):
         theme_data = config.THEME_DATA['STATS']['CPU']['PERCENTAGE']
-        cpu_percentage = sensors.Cpu.percentage(
+        raw_percentage = sensors.Cpu.percentage(
             interval=theme_data.get("INTERVAL", None)
         )
+        cpu_percentage = cpu_percentage_value(raw_percentage)
+        if cpu_percentage is None:
+            if cls._percentage_available is not False:
+                logger.warning("CPU percentage unavailable (%r); will retry next tick",
+                               raw_percentage)
+            cls._percentage_available = False
+            return
+
+        if cls._percentage_available is False:
+            logger.info("CPU percentage recovered: %.1f%%", cpu_percentage)
+        cls._percentage_available = True
         save_last_value(cpu_percentage, cls.last_values_cpu_percentage,
                         theme_data['LINE_GRAPH'].get("HISTORY_SIZE", DEFAULT_HISTORY_SIZE))
-        # logger.debug(f"CPU Percentage: {cpu_percentage}")
 
         display_themed_progress_bar(theme_data['GRAPH'], cpu_percentage)
         display_themed_percent_radial_bar(theme_data['RADIAL'], cpu_percentage)
@@ -287,6 +299,12 @@ class CPU:
 
         save_last_value(freq_ghz, cls.last_values_cpu_frequency,
                         theme_data['LINE_GRAPH'].get("HISTORY_SIZE", DEFAULT_HISTORY_SIZE))
+
+        # Never print "nan GHz" or feed NaN into drawing routines. The next
+        # periodic update must remain able to show a recovered real value.
+        if not math.isfinite(freq_ghz):
+            display_themed_value(theme_data['TEXT'], "N/A", min_size=4)
+            return
 
         display_themed_value(
             theme_data=theme_data['TEXT'],
@@ -325,15 +343,11 @@ class CPU:
         cpu_temp_graph_data = config.THEME_DATA['STATS']['CPU']['TEMPERATURE']['GRAPH']
         cpu_temp_line_graph_data = config.THEME_DATA['STATS']['CPU']['TEMPERATURE']['LINE_GRAPH']
 
-        if math.isnan(temperature):
-            temperature = 0
-            if cpu_temp_text_data['SHOW'] or cpu_temp_radial_data['SHOW'] or cpu_temp_graph_data[
-                'SHOW'] or cpu_temp_line_graph_data['SHOW']:
-                logger.warning("Your CPU temperature is not supported yet")
-                cpu_temp_text_data['SHOW'] = False
-                cpu_temp_radial_data['SHOW'] = False
-                cpu_temp_graph_data['SHOW'] = False
-                cpu_temp_line_graph_data['SHOW'] = False
+        if not math.isfinite(temperature):
+            # A missing sensor can return on the next poll or after resume.
+            # Keep SHOW enabled; do not invent 0 Celsius or disable the theme.
+            display_themed_value(cpu_temp_text_data, "N/A", min_size=3)
+            return
 
         display_themed_temperature_value(cpu_temp_text_data, temperature)
         display_themed_progress_bar(cpu_temp_graph_data, temperature)

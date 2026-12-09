@@ -1,0 +1,172 @@
+name: Mugen Art Lab Edition - Windows x64
+
+on:
+  push:
+    branches:
+      - main
+      - 'edition/**'
+      - fix/usb-disconnect-recovery
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mal-windows-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+jobs:
+  build:
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'mal-v')
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [normal, debug]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout exact commit
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Read and validate edition version
+        id: version
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          $version = (Get-Content MAL_VERSION -Raw).Trim()
+          if ($version -notmatch '^([0-9]+\.[0-9]+\.[0-9]+)(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$') {
+            throw "Invalid MAL_VERSION: $version"
+          }
+          $numeric = $Matches[1]
+          if ($env:GITHUB_EVENT_NAME -eq 'release') {
+            if ($env:RELEASE_TAG -cne "mal-v$version") { throw 'Release tag must match MAL_VERSION exactly.' }
+            $label = $version
+          } else {
+            $label = "$version-$($env:GITHUB_SHA.Substring(0,7))"
+          }
+          $stem = "Turing-MAL-$label-win-x64"
+          if ($env:VARIANT -eq 'debug') { $stem += '-debug' }
+          "numeric=$numeric" >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "stem=$stem" >> $env:GITHUB_OUTPUT
+      - name: Set up Python 3.13.3 x64
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13.3'
+          architecture: x64
+          cache: pip
+      - name: Install original project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -m pip install -r requirements.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Compile Python sources
+        run: |
+          python -m compileall -q main.py configure.py library tests
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Run connection recovery and regression tests
+        run: |
+          python -m unittest -v tests.test_usb_disconnect_recovery tests.test_usb_recovery_transport tests.library.test_usb_location tests.library.test_usb_binding_ui tests.library.test_usb_gui_layout tests.library.test_resume_scene_recovery tests.library.test_cpu_sensor_health tests.library.test_task_health
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Build Windows binaries
+        env:
+          NUMERIC_VERSION: ${{ steps.version.outputs.numeric }}
+          EDITION_VERSION: ${{ steps.version.outputs.version }}
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          if ($env:VARIANT -eq 'debug') {
+            python tools/windows-installer/generate-version-info.py $env:NUMERIC_VERSION debug
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            python -m PyInstaller --noconfirm turing-system-monitor-debug.spec
+          } else {
+            python tools/windows-installer/generate-version-info.py $env:NUMERIC_VERSION
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            python -m PyInstaller --noconfirm turing-system-monitor.spec
+          }
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $dist = Join-Path $PWD 'dist/turing-system-monitor'
+          foreach ($exe in @('main.exe','configure.exe','theme-editor.exe')) {
+            if (-not (Test-Path (Join-Path $dist $exe))) { throw "Missing $exe" }
+          }
+          Set-Content -LiteralPath (Join-Path $dist 'version.txt') -Value "$env:EDITION_VERSION ($env:VARIANT)" -Encoding ascii
+          foreach ($file in @('LICENSE','AUTHORS','COPYRIGHT','README.md','MUGEN_EDITION.md','CHANGELOG.md')) {
+            Copy-Item -LiteralPath $file -Destination $dist -Force
+          }
+          @("Edition: $env:EDITION_VERSION", "Variant: $env:VARIANT", "Source: $env:GITHUB_SHA", "Repository: $env:GITHUB_REPOSITORY") | Set-Content -LiteralPath (Join-Path $dist 'BUILD-INFO.txt') -Encoding utf8
+      - name: Create portable ZIP
+        env:
+          STEM: ${{ steps.version.outputs.stem }}
+        run: |
+          $assets = New-Item -ItemType Directory -Force -Path 'release-assets'
+          $archive = Join-Path $assets.FullName "$env:STEM-portable.zip"
+          Push-Location 'dist'
+          try {
+            & 7z a -tzip $archive 'turing-system-monitor'
+            if ($LASTEXITCODE) { throw '7-Zip failed' }
+          } finally { Pop-Location }
+          & 7z t $archive
+          if ($LASTEXITCODE) { throw 'Invalid portable ZIP' }
+      - name: Build isolated Mugen Art Lab installer
+        if: matrix.variant == 'normal'
+        env:
+          STEM: ${{ steps.version.outputs.stem }}
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          if (-not (Test-Path $iscc)) { throw 'Inno Setup compiler not found' }
+          $assets = (Resolve-Path 'release-assets').Path
+          $iss = (Resolve-Path 'tools/windows-installer/mugen-art-lab-edition.iss').Path
+          & $iscc "/O$assets" "/F$env:STEM-setup" $iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (-not (Test-Path (Join-Path $assets "$env:STEM-setup.exe"))) { throw 'Installer is missing' }
+      - name: Generate SHA256 checksums
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          $files = Get-ChildItem release-assets -File | Sort-Object Name
+          if (-not $files) { throw 'No build outputs' }
+          $files | ForEach-Object { "$( (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() )  $($_.Name)" } | Set-Content "release-assets/SHA256SUMS-$env:VARIANT.txt" -Encoding ascii
+      - name: Upload finished packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: mal-windows-${{ matrix.variant }}-${{ github.sha }}
+          path: release-assets/*
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  publish:
+    needs: build
+    if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'mal-v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download successful normal and debug packages
+        uses: actions/download-artifact@v7
+        with:
+          pattern: mal-windows-*-${{ github.sha }}
+          merge-multiple: true
+          path: release-assets
+      - name: Verify and attach to the explicitly published release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd release-assets
+          sha256sum --check SHA256SUMS-normal.txt
+          sha256sum --check SHA256SUMS-debug.txt
+          gh release upload "$RELEASE_TAG" ./* --repo "$GH_REPO"

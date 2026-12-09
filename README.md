@@ -1,3 +1,13 @@
+# Turing System Monitor — Mugen Art Lab Edition
+
+An independent open-source community edition of [turing-smart-screen-python](https://github.com/mathoudebine/turing-smart-screen-python), originally created by **Matthieu Houdebine (mathoudebine)** and its contributors. We retain the original authorship, notices and GPL-3.0-or-later license, and welcome focused upstream contributions. This edition is not endorsed by upstream or the display manufacturers.
+
+[![Windows build](https://github.com/Mugen-Art-Lab/turing-smart-screen-python/actions/workflows/mugen-windows-build.yml/badge.svg)](https://github.com/Mugen-Art-Lab/turing-smart-screen-python/actions/workflows/mugen-windows-build.yml)
+
+**Preview:** Windows Rev.A physical USB binding and optional automatic reconnection, with independent edition versioning. See [edition notes](MUGEN_EDITION.md), [changelog](CHANGELOG.md), [builds](https://github.com/Mugen-Art-Lab/turing-smart-screen-python/actions) and [releases](https://github.com/Mugen-Art-Lab/turing-smart-screen-python/releases). The upstream documentation follows unchanged.
+
+---
+
 # ![Icon](https://raw.githubusercontent.com/mathoudebine/turing-smart-screen-python/main/res/icons/monitor-icon-17865/24.png) turing-smart-screen-python
 
 > [!WARNING]

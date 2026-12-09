@@ -54,12 +54,16 @@ class SubRevision(Enum):
     USBMONITOR_7 = bytearray([0x03, 0x03, 0x03, 0x03, 0x03, 0x03])
 
 # This class is for Turing Smart Screen (rev. A) 3.5" and UsbMonitor screens (all sizes)
+from library.usb_disconnect_recovery import RecoveryQueue
+
+
 class LcdCommRevA(LcdComm):
     def __init__(self, com_port: str = "AUTO", display_width: int = 320, display_height: int = 480,
                  update_queue: Optional[queue.Queue] = None):
         logger.debug("HW revision: A")
         LcdComm.__init__(self, com_port, display_width, display_height, update_queue)
-        self.openSerial()
+        if not isinstance(self.update_queue, RecoveryQueue):
+            self.openSerial()
 
     def __del__(self):
         self.closeSerial()
@@ -76,7 +80,8 @@ class LcdCommRevA(LcdComm):
 
         return None
 
-    def SendCommand(self, cmd: Command, x: int, y: int, ex: int, ey: int, bypass_queue: bool = False):
+    @staticmethod
+    def _command_buffer(cmd: Command, x: int, y: int, ex: int, ey: int):
         byteBuffer = bytearray(6)
         byteBuffer[0] = (x >> 2)
         byteBuffer[1] = (((x & 3) << 6) + (y >> 4))
@@ -84,6 +89,10 @@ class LcdCommRevA(LcdComm):
         byteBuffer[3] = (((ex & 63) << 2) + (ey >> 8))
         byteBuffer[4] = (ey & 255)
         byteBuffer[5] = cmd
+        return byteBuffer
+
+    def SendCommand(self, cmd: Command, x: int, y: int, ex: int, ey: int, bypass_queue: bool = False):
+        byteBuffer = self._command_buffer(cmd, x, y, ex, ey)
 
         # If no queue for async requests, or if asked explicitly to do the request sequentially: do request now
         if not self.update_queue or bypass_queue:
@@ -129,7 +138,10 @@ class LcdCommRevA(LcdComm):
         self.SendCommand(Command.RESET, 0, 0, 0, 0, bypass_queue=True)
         self.closeSerial()
         # Wait for display reset then reconnect
-        time.sleep(5)
+        if isinstance(self.update_queue, RecoveryQueue):
+            self.update_queue.interruptible_delay(5)
+        else:
+            time.sleep(5)
         self.openSerial()
 
     def Clear(self):
@@ -173,7 +185,9 @@ class LcdCommRevA(LcdComm):
         byteBuffer[8] = (width & 255)
         byteBuffer[9] = (height >> 8)
         byteBuffer[10] = (height & 255)
-        self.serial_write(bytes(byteBuffer))
+        # Serialize orientation with the other display commands. A direct write can race
+        # the queue worker when Windows resumes and scheduled sensor redraws start again.
+        self.SendLine(bytes(byteBuffer))
 
     def DisplayPILImage(
             self,
@@ -210,6 +224,12 @@ class LcdCommRevA(LcdComm):
 
         rgb565le = image_to_RGB565(image, "little")
 
+        if isinstance(self.update_queue, RecoveryQueue):
+            # A bitmap is one queue job. Never enqueue only a header or tail.
+            header = bytes(self._command_buffer(Command.DISPLAY_BITMAP, x0, y0, x1, y1))
+            chunks = tuple(bytes(chunk) for chunk in chunked(rgb565le, width * 8))
+            self.update_queue.put((self._write_recovery_bitmap, (header, chunks)))
+            return
         self.SendCommand(Command.DISPLAY_BITMAP, x0, y0, x1, y1)
 
         # Lock queue mutex then queue all the requests for the image data
@@ -217,3 +237,8 @@ class LcdCommRevA(LcdComm):
             # Send image data by multiple of "display width" bytes
             for chunk in chunked(rgb565le, width * 8):
                 self.SendLine(chunk)
+
+    def _write_recovery_bitmap(self, header, chunks):
+        self.WriteLine(header)
+        for chunk in chunks:
+            self.WriteLine(chunk)
