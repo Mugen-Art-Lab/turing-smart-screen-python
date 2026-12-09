@@ -60,6 +60,7 @@ Or the troubleshooting page: https://github.com/mathoudebine/turing-smart-screen
 from library.sensors.sensors_python import sensors_fans, is_cpu_fan
 from library.usb_location import list_turing_displays, resolve_com_port, UsbLocationError
 from library.usb_binding_ui import location_for_selected_com, check_binding_disable
+from library.usb_disconnect_recovery import EDITION, OPTION
 
 TURING_MODEL = "Turing Smart Screen"
 USBPCMONITOR_MODEL = "UsbPCMonitor"
@@ -290,7 +291,7 @@ def apply_theme_to_titlebar(root, is_dark):
 class TuringConfigWindow:
     def __init__(self):
         self.window = Tk()
-        self.window.title('Turing System Monitor configuration')
+        self.window.title(EDITION + " - Configuration")
         self.window.geometry("820x665")
         self.window.iconphoto(True, PhotoImage(file=str(
             MAIN_DIRECTORY / "res/icons/monitor-icon-17865/64.png")))  # When window gets focus again, reload theme preview in case it has been updated by theme editor
@@ -338,6 +339,8 @@ class TuringConfigWindow:
         # Keep the base window compact; show full connector details in a
         # separate resizable dialog instead of overlapping other controls.
         self.usb_enabled = BooleanVar(value=False)
+        self.usb_keep_running = BooleanVar(value=False)
+        self.usb_keep_running_cb = None
         self.usb_path = StringVar(value="")
         self.usb_status = StringVar(value="")
         self.usb_bind_com = StringVar(value="")
@@ -529,6 +532,7 @@ class TuringConfigWindow:
         existing_path = str(self.config.get('display', {}).get('USB_LOCATION_PATH', '') or '')
         self.usb_path.set(existing_path)
         self.usb_enabled.set(bool(existing_path))
+        self.usb_keep_running.set(self.config.get('display', {}).get(OPTION) is True)
         self.refresh_com_ports()
 
         # Guess display size from theme in the configuration
@@ -593,9 +597,21 @@ class TuringConfigWindow:
             self.usb_bind_com.set(old)
         self.on_usb_change()
 
+    def _keep_running_available(self):
+        rev = model_and_size_to_revision_map.get((self.model_cb.get(), self.size_cb.get()), "")
+        return (sys.platform == "win32" and rev == "A" and self.usb_enabled.get()
+                and bool(self.usb_path.get().strip()))
+
+    def _update_keep_running_control(self):
+        cb = self.usb_keep_running_cb
+        if cb is not None and cb.winfo_exists():
+            cb.configure(state="normal" if self._keep_running_available() else "disabled")
+
     def on_usb_change(self, event=None):
         """Show Windows PnP detection, never claim serial is connected."""
+        self._update_keep_running_control()
         if not self.usb_enabled.get():
+            self.usb_keep_running.set(False)
             self.usb_status.set("Mode: saved COM/AUTO (USB binding disabled)")
             return
         path = self.usb_path.get().strip()
@@ -617,8 +633,8 @@ class TuringConfigWindow:
             return
         popup = Toplevel(self.window)
         popup.title("Physical USB display binding")
-        popup.geometry("770x345")
-        popup.minsize(690, 325)
+        popup.geometry("790x440")
+        popup.minsize(740, 410)
         popup.transient(self.window)
         self.usb_dialog = popup
 
@@ -673,8 +689,17 @@ class TuringConfigWindow:
             wraplength=715, justify="left",
         ).grid(row=5, column=0, columnspan=3, sticky="ew", pady=(12, 12))
 
+        self.usb_keep_running_cb = ttk.Checkbutton(
+            container, text="Keep running when display is disconnected",
+            variable=self.usb_keep_running)
+        self.usb_keep_running_cb.grid(row=6, column=0, columnspan=3, sticky="w", pady=(2, 4))
+        ttk.Label(container, text="Wait for this physical connector and restore monitoring automatically. "
+                                 "Requires physical USB binding (Windows Rev.A).",
+                  wraplength=715, justify="left").grid(
+                      row=7, column=0, columnspan=3, sticky="ew", pady=(0, 14))
+        self._update_keep_running_control()
         actions = ttk.Frame(container)
-        actions.grid(row=6, column=0, columnspan=3, sticky="ew")
+        actions.grid(row=8, column=0, columnspan=3, sticky="ew")
         ttk.Button(actions, text="Bind selected COM", command=self.on_usb_bind).pack(
             side="left", padx=(0, 12))
         ttk.Button(actions, text="Disable binding", command=self.on_usb_clear).pack(
@@ -747,6 +772,7 @@ class TuringConfigWindow:
             self.config['config']['COM_PORT'] = self.com_cb.get()
         self.config['display']['USB_LOCATION_PATH'] = (
             self.usb_path.get().strip() if self.usb_enabled.get() else "")
+        self.config['display'][OPTION] = bool(self._keep_running_available() and self.usb_keep_running.get())
         if self.cpu_fan_cb.current() == 0:
             self.config['config']['CPU_FAN'] = "AUTO"
         else:
@@ -831,6 +857,7 @@ class TuringConfigWindow:
         supported = sys.platform == "win32" and rev == "A"
         for widget in (self.usb_checkbox, self.usb_settings_btn):
             widget.configure(state="normal" if supported else "disabled")
+        self._update_keep_running_control()
         if not supported:
             self.usb_status.set("USB binding is available on Windows rev.A only")
         else:

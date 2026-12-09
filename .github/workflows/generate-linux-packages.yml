@@ -10,6 +10,7 @@ permissions:
 jobs:
   generate-windows-installer:
     name: Generate Linux Packages
+    if: ${{ !startsWith(github.event.release.tag_name, 'mal-v') }}
     runs-on: ubuntu-latest
 
     steps:

@@ -30,6 +30,7 @@ import library.config as config
 import library.stats as stats
 from library.log import logger
 from library.task_health import TaskHealth
+from library.usb_disconnect_recovery import RecoveryQueue
 
 _TASK_HEALTH = TaskHealth()
 
@@ -77,6 +78,12 @@ def schedule(interval):
         ):
             """ Wrapper to create our schedule and run it at the appropriate time """
             if interval == 0:
+                return
+            if isinstance(config.update_queue, RecoveryQueue):
+                # Wait offline; immediately refresh every active widget after
+                # a new session, even widgets with long polling intervals.
+                config.update_queue.run_periodic(interval,
+                    lambda: _TASK_HEALTH.run(func, (), logger))
                 return
             scheduler = sched.scheduler(time.time, time.sleep)
             periodic(scheduler, interval, func)

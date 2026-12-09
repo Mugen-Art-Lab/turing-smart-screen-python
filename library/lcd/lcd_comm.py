@@ -34,6 +34,7 @@ import serial
 from PIL import Image, ImageDraw, ImageFont
 
 from library.log import logger
+from library.usb_disconnect_recovery import RecoveryQueue, ConnectionLost
 from library.lcd.color import Color, parse_color
 
 
@@ -98,7 +99,40 @@ class LcdComm(ABC):
         else:
             return self.display_width
 
+    def _open_bound_once(self):
+        """Managed Rev.A mode: one bounded attempt, never exit the process."""
+        from library import config
+        from library.usb_location import resolve_com_port, UsbLocationError
+        binding = str(config.CONFIG_DATA["display"]["USB_LOCATION_PATH"]).strip()
+        self.update_queue.check_attempt()
+        try:
+            port = resolve_com_port(binding)
+            self.lcd_serial = serial.Serial(port, 115200, timeout=1,
+                                            write_timeout=1, rtscts=True)
+            self.verify_bound_port()
+            self.update_queue.check_attempt()
+        except (serial.SerialException, UsbLocationError, OSError) as exc:
+            self.closeSerial()
+            raise ConnectionLost(f"Cannot open bound USB display: {exc}") from exc
+        logger.debug(f"Physical USB binding selected COM: {port}")
+
+    def verify_bound_port(self):
+        """Fail closed if Windows removed/renumbered the bound connector."""
+        from library import config
+        from library.usb_location import resolve_com_port, UsbLocationError
+        handle = self.lcd_serial
+        if handle is None or not handle.is_open:
+            raise ConnectionLost("Bound COM is closed")
+        try:
+            current = resolve_com_port(config.CONFIG_DATA["display"]["USB_LOCATION_PATH"])
+        except UsbLocationError as exc:
+            raise ConnectionLost(str(exc)) from exc
+        if current.upper() != handle.port.upper():
+            raise ConnectionLost(f"Bound COM changed from {handle.port} to {current}")
+
     def openSerial(self):
+        if isinstance(getattr(self, "update_queue", None), RecoveryQueue):
+            return self._open_bound_once()
         # Bind rev.A to a physical USB socket if explicitly configured.
         # Resolution happens on *every* reopen, including post-resume
         # SerialException recovery, and never falls back to a stale COM.
@@ -148,14 +182,28 @@ class LcdComm(ABC):
             os._exit(0)
 
     def closeSerial(self):
+        if isinstance(getattr(self, "update_queue", None), RecoveryQueue):
+            handle, self.lcd_serial = self.lcd_serial, None
+            if handle is not None:
+                handle.close()
+            return
         if self.lcd_serial is not None:
             self.lcd_serial.close()
 
     def serial_write(self, data: bytes):
+        if isinstance(getattr(self, "update_queue", None), RecoveryQueue):
+            self.update_queue.check_attempt()
+            if self.lcd_serial is None or not self.lcd_serial.is_open:
+                raise ConnectionLost("Bound COM is closed")
+            if self.lcd_serial.write(data) != len(data):
+                raise ConnectionLost("Short serial write; full scene must be restored")
+            return
         assert self.lcd_serial is not None
         self.lcd_serial.write(data)
 
     def serial_read(self, size: int) -> bytes:
+        if isinstance(getattr(self, "update_queue", None), RecoveryQueue):
+            self.update_queue.check_attempt()
         assert self.lcd_serial is not None
         return self.lcd_serial.read(size)
 
@@ -179,6 +227,14 @@ class LcdComm(ABC):
             self.WriteLine(line)
 
     def WriteLine(self, line: bytes):
+        if isinstance(getattr(self, "update_queue", None), RecoveryQueue):
+            try:
+                self.serial_write(line)
+            except (serial.SerialException, OSError) as exc:
+                self.serial_write_failures += 1
+                # The worker owns reconnection. Never replay a partial bitmap.
+                raise ConnectionLost(f"Serial write failed: {exc}") from exc
+            return
         try:
             self.serial_write(line)
             if platform.system() == "Darwin":

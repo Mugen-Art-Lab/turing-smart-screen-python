@@ -10,6 +10,7 @@ permissions:
 jobs:
   generate-windows-installer:
     name: Generate Windows Packages (Debug)
+    if: ${{ !startsWith(github.event.release.tag_name, 'mal-v') }}
     runs-on: windows-latest
 
     steps:

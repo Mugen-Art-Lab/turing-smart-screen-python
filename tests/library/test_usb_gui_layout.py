@@ -48,12 +48,14 @@ class UsbDialogLayoutContractTests(unittest.TestCase):
         self.assertEqual(summary["width"], 425)
 
     def test_usb_dialog_is_roomy_and_uses_grid_not_main_window(self):
-        self.assertIn('popup.geometry("770x345")', SOURCE)
+        self.assertIn('popup.geometry("790x440")', SOURCE)
         self.assertIn('container.columnconfigure(1, weight=1)', SOURCE)
         self.assertIn('textvariable=self.usb_path, state="readonly"', SOURCE)
         self.assertNotIn("self.usb_path_entry.place(", SOURCE)
         self.assertNotIn("self.usb_refresh_btn.place(", SOURCE)
         self.assertIn("self.usb_dialog_ports = ttk.Combobox(", SOURCE)
+        self.assertIn("Keep running when display is disconnected", SOURCE)
+        self.assertIn("self._keep_running_available() and self.usb_keep_running.get()", SOURCE)
 
     def test_old_com_is_explicitly_a_fallback(self):
         self.assertIn("COM port (saved fallback)", SOURCE)

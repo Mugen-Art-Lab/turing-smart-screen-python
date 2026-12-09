@@ -41,7 +41,7 @@ try:
     import subprocess
     import time
     from pathlib import Path
-    from PIL import Image
+    from PIL import Image, ImageDraw
 
     if platform.system() == 'Windows':
         import win32api
@@ -49,8 +49,17 @@ try:
         import win32gui
 
     from library.log import logger
-    import library.scheduler as scheduler
     from library import config
+    from library.usb_disconnect_recovery import (
+        RecoveryQueue, DisplayRecovery, recovery_enabled, EDITION,
+    )
+    # Install the managed queue before scheduler imports stats/display. This
+    # prevents Rev.A from opening COM during import, before the tray exists.
+    if (__name__ == "__main__" and recovery_enabled(config.CONFIG_DATA, sys.platform)
+            and not any(arg == "-t" or arg.startswith("--theme-screenshots")
+                        or arg.startswith("-t") for arg in sys.argv[1:])):
+        config.update_queue = RecoveryQueue()
+    import library.scheduler as scheduler
     from library.display import display
     from library.resume_recovery import ResumeRedrawWatch
 
@@ -80,6 +89,7 @@ if __name__ == "__main__":
 
     logger.debug("Using Python %s" % sys.version)
     resume_redraw_watch = ResumeRedrawWatch()
+    recovery_worker = None
 
     def restore_display_scene():
         display.turn_on()
@@ -99,15 +109,16 @@ if __name__ == "__main__":
         logger.debug("(Waited %.1fs)" % wait_time)
 
     def clean_stop(tray_icon=None):
-        # Turn screen and LEDs off before stopping
-        display.turn_off()
+        if recovery_worker is not None:
+            scheduler.STOPPING = True
+            recovery_worker.stop()
+        else:
+            # Turn screen and LEDs off before stopping
+            display.turn_off()
 
-        # Do not stop the program now in case data transmission was in progress
-        # Instead, ask the scheduler to empty the action queue before stopping
-        scheduler.STOPPING = True
-
-        # Waiting for all pending request to be sent to display
-        wait_for_empty_queue(5)
+            # Drain the normal queue before exit.
+            scheduler.STOPPING = True
+            wait_for_empty_queue(5)
 
         # Remove tray icon just before exit
         if tray_icon:
@@ -166,9 +177,15 @@ if __name__ == "__main__":
                 # WM_POWERBROADCAST is used to detect computer going to/resuming from sleep
                 if wParam == win32con.PBT_APMSUSPEND:
                     logger.info("Computer is going to sleep, display will turn off")
-                    display.turn_off()
+                    if recovery_worker is not None:
+                        recovery_worker.suspend()
+                    else:
+                        display.turn_off()
                 elif wParam == win32con.PBT_APMRESUMEAUTOMATIC:
                     logger.info("Computer is resuming from sleep, display will turn on")
+                    if recovery_worker is not None:
+                        recovery_worker.resume()
+                        return 0
                     # Windows may resume the process before the USB/serial endpoint is fully
                     # ready. Also allow queued pre-suspend writes to finish before restoring
                     # display state and redrawing the theme.
@@ -192,7 +209,7 @@ if __name__ == "__main__":
     try:
         tray_icon = pystray.Icon(
             name='Turing System Monitor',
-            title='Turing System Monitor',
+            title=EDITION,
             icon=Image.open(MAIN_DIRECTORY / "res/icons/monitor-icon-17865/64.png"),
             menu=pystray.Menu(
                 pystray.MenuItem(
@@ -233,23 +250,43 @@ if __name__ == "__main__":
     if platform.system() == "Windows":
         win32api.SetConsoleCtrlHandler(on_win32_ctrl_event, True)
 
-    # Initialize the display
-    logger.info("Initialize display")
-    display.initialize_display()
+    if isinstance(config.update_queue, RecoveryQueue):
+        base_icon = tray_icon.icon.copy().convert("RGBA") if tray_icon else None
 
-    # Start serial queue handler
-    if not args.theme_screenshots:
-        scheduler.QueueHandler()
+        def recovery_status(state, port):
+            if not tray_icon:
+                return
+            labels = {"waiting": "Waiting for display", "recovering": "Reconnecting",
+                      "connected": "Connected", "sleeping": "Suspended", "stopping": "Stopping"}
+            colors = {"waiting": "#EAB308", "recovering": "#3B82F6", "connected": "#22C55E",
+                      "sleeping": "#9CA3AF", "stopping": "#9CA3AF"}
+            tray_icon.title = EDITION + " - " + labels[state] + (" / " + port if port else "")
+            badge = base_icon.copy()
+            w, h = badge.size
+            d = max(6, min(w, h) // 3)
+            ImageDraw.Draw(badge).ellipse((w-d-1, h-d-1, w-1, h-1),
+                                         fill=colors[state], outline="#202020", width=max(1, d//8))
+            tray_icon.icon = badge
 
-    # Create all static images
-    display.display_static_images()
-
-    # Create all static texts
-    display.display_static_text()
-
-    # Wait for static images/text to be displayed before starting monitoring (to avoid filling the queue while waiting)
-    if not args.theme_screenshots:
-        wait_for_empty_queue(10)
+        logger.info("%s: optional bound-display reconnect enabled", EDITION)
+        recovery_worker = DisplayRecovery(config.update_queue, display, logger,
+            status=recovery_status,
+            reset=config.CONFIG_DATA["display"].get("RESET_ON_STARTUP", True))
+        try:
+            recovery_status("waiting", "")
+        except Exception:
+            logger.debug("Could not set initial recovery tray status", exc_info=True)
+        recovery_worker.start()
+    else:
+        # Original initialization and queue behavior when the option is off.
+        logger.info("Initialize display")
+        display.initialize_display()
+        if not args.theme_screenshots:
+            scheduler.QueueHandler()
+        display.display_static_images()
+        display.display_static_text()
+        if not args.theme_screenshots:
+            wait_for_empty_queue(10)
 
     # Start sensor scheduled reading. Avoid starting them all at the same time to optimize load
     logger.info("Starting system monitoring")
