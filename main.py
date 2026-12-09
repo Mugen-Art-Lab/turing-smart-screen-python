@@ -50,8 +50,8 @@ try:
 
     from library.log import logger
     from library import config
-    from library.usb_disconnect_recovery import (
     from library.edition_branding import load_edition_icon
+    from library.usb_disconnect_recovery import (
         RecoveryQueue, DisplayRecovery, recovery_enabled, EDITION,
     )
     # Install the managed queue before scheduler imports stats/display. This
